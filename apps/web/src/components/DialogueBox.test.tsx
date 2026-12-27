@@ -1,5 +1,8 @@
+// @vitest-environment jsdom
+import { cleanup, render as renderDom, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import DialogueBox from './DialogueBox';
 import {
   delayAfter,
@@ -11,6 +14,11 @@ import {
   type DialogueEvent,
   type DialogueState,
 } from './dialogueState';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const lines = ['Hi!', 'Maggi is Rs. 45 tonight.'];
 const noop = () => {};
@@ -145,5 +153,91 @@ describe('DialogueBox', () => {
 
   it('hides the line counter for single-line dialogue', () => {
     expect(render({ lines: ['Hello'] })).not.toContain('dialogue-progress');
+  });
+});
+
+describe('DialogueBox interactions & keyboard accessibility (RTL)', () => {
+  function stubReducedMotion(matches: boolean) {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+  }
+
+  it('advances lines via click, shows options, cycles focus with arrow keys, and triggers callbacks', async () => {
+    const user = userEvent.setup();
+    stubReducedMotion(true);
+    const onChoice = vi.fn();
+    const onAction = vi.fn();
+    const onClose = vi.fn();
+
+    renderDom(
+      <DialogueBox
+        speakerName="Raghav"
+        portraitUrl="/chai.png"
+        lines={['Line one', 'Line two']}
+        choices={[{ label: 'Order Chai', onSelect: onChoice }]}
+        actions={[{ label: 'Show on Map', onSelect: onAction }]}
+        onClose={onClose}
+      />,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Raghav' });
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+
+    // Reduced motion reveals line one right away.
+    const nextBtn = screen.getByRole('button', { name: 'Next line' });
+    await user.click(nextBtn);
+
+    const choiceBtn = screen.getByRole('button', { name: 'Order Chai' });
+    const actionBtn = screen.getByRole('button', { name: 'Show on Map' });
+    expect(choiceBtn).toBeTruthy();
+    expect(actionBtn).toBeTruthy();
+
+    choiceBtn.focus();
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(actionBtn);
+
+    await user.keyboard('{ArrowUp}');
+    expect(document.activeElement).toBe(choiceBtn);
+
+    await user.click(choiceBtn);
+    expect(onChoice).toHaveBeenCalledTimes(1);
+
+    await user.click(actionBtn);
+    expect(onAction).toHaveBeenCalledTimes(1);
+
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes via header close button or Enter at the end of a non-option script', async () => {
+    const user = userEvent.setup();
+    stubReducedMotion(false);
+    const onClose = vi.fn();
+
+    renderDom(
+      <DialogueBox
+        speakerName="Librarian"
+        portraitUrl="/book.png"
+        lines={['Quiet hours']}
+        onClose={onClose}
+      />,
+    );
+
+    // First Enter completes the current typing line; second Enter finishes the script and closes.
+    await user.keyboard('{Enter}');
+    expect(onClose).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Close dialogue' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });

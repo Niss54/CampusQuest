@@ -1,7 +1,12 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import EmptyStateCard from './EmptyStateCard';
 import RetroSkeleton, { type RetroView } from './RetroSkeleton';
+
+afterEach(cleanup);
 
 const views: RetroView[] = ['map', 'eats', 'profile', 'leaderboard'];
 const noop = () => {};
@@ -70,5 +75,29 @@ describe('EmptyStateCard', () => {
     expect(html).toContain('aria-label="Lost"');
     expect(html).toContain('<span>?</span>');
     expect(html).toContain('Nothing here yet.');
+  });
+
+  it('invokes onAction via click and keyboard activation in interactive DOM', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+
+    render(
+      <EmptyStateCard
+        view="eats"
+        title="Kitchen closed"
+        actionLabel="Show all spots"
+        onAction={onAction}
+      />,
+    );
+
+    const sectionRegion = screen.getByRole('region', { name: 'Kitchen closed' });
+    expect(sectionRegion).toBeTruthy();
+
+    const actionButton = screen.getByRole('button', { name: 'Show all spots' });
+    await user.click(actionButton);
+    expect(onAction).toHaveBeenCalledTimes(1);
+
+    await user.keyboard('{Enter}');
+    expect(onAction).toHaveBeenCalledTimes(2);
   });
 });
