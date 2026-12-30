@@ -173,9 +173,20 @@ describe('isOpenAt (IST UTC+5:30)', () => {
 
   it('rejects invalid dates and malformed times loudly', () => {
     expect(() => isOpenAt(daytimeStall, new Date('not-a-date'))).toThrow(RangeError);
+    expect(() => isOpenAt(daytimeStall, null as unknown as Date)).toThrow(RangeError);
+    expect(() => isOpenAt(daytimeStall, {} as unknown as Date)).toThrow(RangeError);
+    expect(() => isOpenAt(daytimeStall, Number.NaN)).toThrow(RangeError);
+    expect(() => isOpenAt(daytimeStall, Number.POSITIVE_INFINITY)).toThrow(RangeError);
     expect(() =>
       isOpenAt([{ dayOfWeek: 1, openTime: '25:00', closeTime: '21:00' }], '2026-12-21T06:00:00Z'),
     ).toThrow(RangeError);
+  });
+
+  it('accepts epoch milliseconds and ISO strings identically to Date instances', () => {
+    const iso = '2026-12-21T03:30:00Z';
+    const ms = Date.parse(iso);
+    expect(isOpenAt(daytimeStall, iso)).toBe(true);
+    expect(isOpenAt(daytimeStall, ms)).toBe(true);
   });
 });
 
@@ -266,13 +277,32 @@ describe('getNextStatusChange (IST UTC+5:30)', () => {
       'Opens at 5:00 PM',
     ],
     ['empty or unlisted hours return null', [], '2026-12-21T06:30:00Z', null],
+    ['null hours return null', null as unknown as PlaceHours, '2026-12-21T06:30:00Z', null],
+    [
+      'undefined hours return null',
+      undefined as unknown as PlaceHours,
+      '2026-12-21T06:30:00Z',
+      null,
+    ],
     [
       'all-closed days return null',
       [{ dayOfWeek: 0, openTime: '00:00', closeTime: '00:00', isClosed: true }],
       '2026-12-20T06:30:00Z',
       null,
     ],
+    [
+      'Saturday 23:59 wraps to next week Monday opening',
+      daytimeStall,
+      '2026-12-26T18:29:00Z',
+      'Opens Mon at 9:00 AM',
+    ],
   ])('%s', (_label, hours, isoUtc, expected) => {
     expect(getNextStatusChange(hours, new Date(isoUtc))).toBe(expected);
+  });
+
+  it('throws RangeError on null or invalid dates', () => {
+    expect(() => getNextStatusChange(daytimeStall, null as unknown as Date)).toThrow(RangeError);
+    expect(() => getNextStatusChange(daytimeStall, 'bad-date')).toThrow(RangeError);
+    expect(() => getNextStatusChange(daytimeStall, Number.NaN)).toThrow(RangeError);
   });
 });
